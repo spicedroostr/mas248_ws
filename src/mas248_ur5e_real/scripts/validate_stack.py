@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""MAS248 L10 live checks (L10 slides 16 and 21) BEFORE the first motion. Never moves the robot.
 
-  1. /joint_states is fresh and has the six UR5e joints
-  2. controller_manager: joint_state_broadcaster active, trajectory controller loaded
-     (active only when execution is enabled)
-  3. MoveIt: /move_action, /compute_cartesian_path and /execute_trajectory exist
-  4. Robot: io_and_status_controller/robot_program_running == true (External Control playing),
-     plus robot mode, safety mode and speed scaling when available
-
-  ros2 run mas248_ur5e_real validate_stack.py              # planning-only checks
-  ros2 run mas248_ur5e_real validate_stack.py --execution  # also require execution readiness
-"""
 import argparse
 import sys
 import time

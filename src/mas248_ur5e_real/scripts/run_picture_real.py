@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
-"""MAS248 L10: draw image targets on the REAL UR5e (instructor-supervised).
 
-Default is PLAN ONLY (L10 slide 34, step 7): every stroke is planned with the same
-logic as the L9 run_picture (approach -> Cartesian stroke -> lift, chained end states),
-then the trajectories are checked. Nothing moves.
-
-Physical execution needs ALL of:
-  --execute --acknowledge-hardware --acknowledge-clearance
-  driver.launch.py ... enable_execution:=true, moveit_real.launch.py ... enable_execution:=true,
-  External Control program playing on the pendant, and the instructor present.
-Each trajectory is then confirmed with Enter (unless --no-confirm). Ctrl+C cancels the
-running trajectory; the pendant E-stop is always the real safety device.
-
-Every run saves evidence for the report in ~/mas248_runs/<timestamp>/:
-  targets.json, plan.json (planned joint trajectories), summary.json and, when executing,
-  joint_states.csv (measured joints) for planned-vs-executed plots.
-
-  PYTHONPATH="$HOME/mas248_ws/src/mas248_ur5e_demos:$PYTHONPATH" \\
-  python3 ~/mas248_ws/src/mas248_ur5e_real/scripts/run_picture_real.py \\
-      --targets /tmp/mas248_l10_targets_lower.json
-"""
 import argparse
 import csv
 import json

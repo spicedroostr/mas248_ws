@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""MAS248 L10 offline check: render the real-robot workcell exactly like the launches do.
 
-No robot, no network and no ROS nodes are needed. Checks: calibration file, generated
-Xacro, one vendor ros2_control block, required links, SRDF/controller mapping, and
-prints the TCP position at the L9 'home' pose (world frame) as a sanity value.
-
-  ros2 run mas248_ur5e_real validate_description.py --calibration ~/ur5e_calibration.yaml
-"""
 import argparse
 import sys
 from pathlib import Path

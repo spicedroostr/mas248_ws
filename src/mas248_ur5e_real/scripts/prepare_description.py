@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""MAS248 L10: derive the real-hardware workcell Xacro from the canonical L8 workcell.
 
-Called by CMakeLists.txt at configure time. Writes ONLY into the build directory:
-  --output         build/.../urdf/ur5e_workcell_real.urdf.xacro
-  --config-output  build/.../config/ur5e/  (vendor YAML copied from ur_description)
-                   build/.../config/ur5e_update_rate.yaml (from ur_robot_driver, if found)
-
-What changes compared with the L8 workcell (geometry, pedestal, spindle and TCP are untouched):
-  * the <xacro:ur_robot> call gets generate_ros2_control_tag=true, so the vendor
-    ur_robot_driver/URPositionHardwareInterface is the ONE ros2_control system;
-  * every driver/hardware value (robot_ip, reverse_ip, ports, calibration, recipes, ...)
-    becomes a top-level xacro:arg, so ur_control.launch.py and _real_common.py can set it;
-  * use_fake_hardware defaults to false and safety_limits to true.
-Only parameters that the INSTALLED ur_description macro accepts are forwarded, so the
-generator follows whatever Humble release is installed on the lab computer.
-"""
 import argparse
 import re
 import shutil

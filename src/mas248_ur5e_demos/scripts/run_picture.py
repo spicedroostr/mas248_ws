@@ -16,7 +16,18 @@ from rclpy.node import Node
 from geometry_msgs.msg import Pose
 from .common import JOINTS, move_group, cartesian, execute_trajectory
 
-HOME=[0.0,-1.57,1.57,-1.57,-1.57,0.0]
+HOME=[0.0,-1.57,1.57,-1.57,-1.57,0.0]   # SRDF 'home' (pen points sideways at z~0.73, kept for reference)
+# PEN_YAW_DEG: the pen is round, so the tool may be turned freely about the vertical axis.
+# With the image's orientation (yaw 0) wrist_2 sits at ~ -pi, i.e. ON the UR wrist singularity,
+# and a Cartesian stroke can drift through it onto the other IK branch (real UR5e 2026-11-09:
+# stroke 3 ended with shoulder_pan 3.67, elbow -1.65). At -90 deg wrist_2 ~ -1.8 (|sin| > 0.9 over
+# x 0.38..0.60, y -0.1..0.1) with ~14 cm wrist/forearm clearance (offline FK).
+PEN_YAW_DEG=-90.0
+# READY: pen down (PEN_YAW_DEG), 20 cm above the paper centre (0.4885, 0, 0.20). Start/end moves go here.
+READY=[-0.206,-0.528,1.338,-0.810,-1.777,3.142]
+# A Cartesian part (travel, stroke, lift) where one joint turns more than this in total is rejected
+# (catches slow drifts through a singularity that the per-step jump check cannot see).
+MAX_CARTESIAN_TRAVEL=1.5
 TWO_PI=2*math.pi
 # UR5e position limits: all joints +-2pi except the elbow (+-pi)
 LIMITS=[TWO_PI,TWO_PI,math.pi,TWO_PI,TWO_PI,TWO_PI]
@@ -119,8 +130,9 @@ def plan_joint_goal(node, goal, start, args, what):
     if q0 is not None:
         change=max(abs(g-s0) for s0,g in zip(q0,goal))
         if limit>0 and change>limit:
-            raise RuntimeError(f'{what}: a joint would turn {change:.2f} rad (> --max-joint-travel {limit}); '
-                               'jog the robot closer to home first')
+            worst=max(range(6),key=lambda i:abs(goal[i]-q0[i]))
+            raise RuntimeError(f'{what}: {JOINTS[worst]} would turn {change:.2f} rad (> --max-joint-travel {limit}); '
+                               f'start={[round(v,3) for v in q0]} goal={[round(v,3) for v in goal]}')
         traj=straight_joint_move(node,q0,goal)
         if traj is not None:
             log.info(f'{what}: straight joint-space move, largest joint change '
@@ -143,8 +155,11 @@ def to_pose(p, lift=0.0):
     """JSON pose dict (world frame) -> geometry_msgs/Pose, optionally lifted along world +Z."""
     pose=Pose()
     pose.position.x=float(p['x']);pose.position.y=float(p['y']);pose.position.z=float(p['z'])+lift
-    pose.orientation.x=float(p['qx']);pose.orientation.y=float(p['qy'])
-    pose.orientation.z=float(p['qz']);pose.orientation.w=float(p['qw'])
+    # world-frame yaw of the pen: q = Rz(PEN_YAW_DEG) * q_json (positions unchanged)
+    h=math.radians(PEN_YAW_DEG)/2;zw,zz=math.cos(h),math.sin(h)
+    x,y,z,w=float(p['qx']),float(p['qy']),float(p['qz']),float(p['qw'])
+    pose.orientation.x=zw*x-zz*y;pose.orientation.y=zw*y+zz*x
+    pose.orientation.z=zw*z+zz*w;pose.orientation.w=zw*w-zz*z
     return pose
 
 def load_strokes(path, only=None):
@@ -183,13 +198,14 @@ def plan_home(node, start, args, lift_from=None, lift=0.15):
         up.position.z=lift_from.position.z+lift;up.orientation=lift_from.orientation
         res=cartesian(node,[lift_from,up],max_step=args.max_step,jump_threshold=args.jump_threshold,
                       start_joint_positions=start)
-        if res.fraction>=args.min_fraction and joint_jump(res.solution.joint_trajectory)<=getattr(args,'max_joint_jump',0.3):
+        if res.fraction>=args.min_fraction and joint_jump(res.solution.joint_trajectory)<=getattr(args,'max_joint_jump',0.3) and joint_travel(res.solution.joint_trajectory)<=MAX_CARTESIAN_TRAVEL:
             trajs.append(res.solution);start=end_joints(res.solution.joint_trajectory) or start
+            log.info(f'  lift: last={[round(v,2) for v in start]} max step {joint_jump(res.solution.joint_trajectory):.2f} rad')
         else:
             log.warn(f'Lift before home only {res.fraction:.1%}; planning home directly')
     seed=start if start is not None else current_joints(node)
-    goal=unwrap(HOME,seed) if seed is not None else HOME
-    home=plan_joint_goal(node,goal,start,args,'Home')
+    goal=unwrap(READY,seed) if seed is not None else READY
+    home=plan_joint_goal(node,goal,start,args,'Home (READY)')
     if home.joint_trajectory.points:trajs.append(home)
     return trajs,end_joints(home.joint_trajectory) or start
 
@@ -215,7 +231,7 @@ def plan_stroke(node, poses, approach, start, args, travel_from=None):
             travel=cartesian(node,[travel_from,above_pose],max_step=args.max_step,
                              jump_threshold=args.jump_threshold,start_joint_positions=start)
             jump=joint_jump(travel.solution.joint_trajectory)
-            if travel.fraction>=args.min_fraction and jump<=max_jump:
+            if travel.fraction>=args.min_fraction and jump<=max_jump and joint_travel(travel.solution.joint_trajectory)<=MAX_CARTESIAN_TRAVEL:
                 trajs=[travel.solution]
                 after_approach=end_joints(travel.solution.joint_trajectory) or start
             else:
@@ -244,7 +260,16 @@ def plan_stroke(node, poses, approach, start, args, travel_from=None):
         result=cartesian(node,stroke_waypoints(poses,approach),max_step=args.max_step,
                          jump_threshold=args.jump_threshold,start_joint_positions=after_approach)
         jump=joint_jump(result.solution.joint_trajectory)
+        if result.fraction>=args.min_fraction and jump<=max_jump and joint_travel(result.solution.joint_trajectory)>MAX_CARTESIAN_TRAVEL:
+            log.warn(f'Attempt {attempt}: stroke would turn a joint {joint_travel(result.solution.joint_trajectory):.2f} rad in total (singularity); re-planning')
+            best=max(best,0.0);continue
         if result.fraction>=args.min_fraction and jump<=max_jump:
+            for k,t in enumerate(trajs+[result.solution]):
+                jt=t.joint_trajectory
+                if jt.points:
+                    f=dict(zip(jt.joint_names,jt.points[0].positions))
+                    log.info(f'  part {k}: {len(jt.points)} pts, first={[round(f[j],2) for j in JOINTS]} '
+                             f'last={[round(v,2) for v in end_joints(jt)]} max step {joint_jump(jt):.2f} rad')
             return trajs+[result.solution],end_joints(result.solution.joint_trajectory)
         best=max(best,result.fraction)
         log.warn(f'Attempt {attempt}: Cartesian path {result.fraction:.1%}, max joint jump {jump:.2f} rad; re-planning approach')

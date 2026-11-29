@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""MAS248 L10 one-command preflight (L10 slides 21 and 34). Never moves the robot.
-
-  1. live stack check (validate_stack.py; --execution also requires an active
-     scaled_joint_trajectory_controller and a playing External Control program)
-  2. plan-only run of run_picture_real.py for the given targets (all strokes, checked)
-
-  ros2 run mas248_ur5e_real preflight.py --targets /tmp/mas248_l10_targets_lower.json [--execution]
-"""
 import argparse
 import subprocess
 import sys
